@@ -65,32 +65,29 @@
 			}
 		}
 
-		/* Over the map the fox gets a thin edge in the page colour, as the countries have. */
+		/* Over the map the fox sits in a small cloud in the page colour, with soft edges. */
 		.tooltip-container a::before {
 			content: "";
 			position: absolute;
-			inset: -4px;
-			border-radius: 50%;
-			background: var(--border);
+			inset: -62% -95%;
+			--puff: var(--border) 0%, color-mix(in srgb, var(--border) 92%, transparent) 30%, color-mix(in srgb, var(--border) 62%, transparent) 52%, color-mix(in srgb, var(--border) 24%, transparent) 76%, color-mix(in srgb, var(--border) 6%, transparent) 91%, transparent 100%;
+			background:
+				radial-gradient(closest-side, var(--puff)) 50% 42% / 54% 84%,
+				radial-gradient(closest-side, var(--puff)) 14% 66% / 50% 62%,
+				radial-gradient(closest-side, var(--puff)) 88% 70% / 48% 58%,
+				radial-gradient(closest-side, var(--puff)) 76% 26% / 40% 56%,
+				radial-gradient(closest-side, var(--puff)) 50% 92% / 74% 56%;
+			background-repeat: no-repeat;
+			pointer-events: none;
 			opacity: 0;
-			transition: opacity 0.4s ease;
+			transition: opacity 0.6s ease;
 		}
 
 		.over .tooltip-container a::before {
 			opacity: 1;
 		}
 
-		@media (prefers-reduced-motion: no-preference) {
-			.tooltip-container a::before {
-				transition: opacity 0.4s ease, scale 0.45s cubic-bezier(0.34, 1.5, 0.64, 1);
-			}
-
-			.tooltip-container:has(.visible) a::before {
-				scale: 1.08;
-			}
-		}
-
-		/* Words over the map, with the same edge. */
+		/* Words over the map, with a soft edge as well. */
 		.country,
 		.tooltip-container .tooltip-text {
 			text-shadow: 0 0 2px var(--border), 0 0 3px var(--border), 0 0 5px var(--border), 0 0 8px var(--border), 0 0 12px var(--border);
@@ -947,6 +944,15 @@ VA|Vatican City|12.45|41.9|0.01|
 				}
 				more = true;
 			}
+			if (held.size) {
+				let dx = 0, dy = 0;
+				for (const name of held) {
+					dx += keys[name][0];
+					dy += keys[name][1];
+				}
+				moveBy(dx * passed, dy * passed, mapH / 2);
+				more = true;
+			}
 			for (const c of countries) {
 				const been = visited.has(c.code) ? 1 : 0, glow = here === c.code ? 1 : 0;
 				if (c.been === been && c.glow === glow) continue;
@@ -958,6 +964,38 @@ VA|Vatican City|12.45|41.9|0.01|
 			paint();
 			before = more ? now : 0;
 			if (more) draw();
+		};
+
+		// The same keys as in Google Maps: arrows move a little, with Shift, Page Up, Page Down, Home and End faster; + and - change the size.
+		const held = new Set();
+		const keys = { ArrowLeft: [0.5, 0], ArrowRight: [-0.5, 0], ArrowUp: [0, 0.5], ArrowDown: [0, -0.5], Home: [1.1, 0], End: [-1.1, 0], PageUp: [0, 1.1], PageDown: [0, -1.1] };
+		for (const name of ['Left', 'Right', 'Up', 'Down']) keys[`ShiftArrow${name}`] = keys[`Arrow${name}`].map(v => v * 2.2);
+		document.addEventListener('keydown', (e) => {
+			if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest('.key')) return; // these belong to the browser
+			if (e.key === '+' || e.key === '=') closer(mapW / 2, mapH / 2, 1.7);
+			else if (e.key === '-' || e.key === '_') farther(mapW / 2, mapH / 2, 1.7);
+			else if (keys[e.key]) {
+				if (!e.repeat) {
+					glide = null;
+					held.add((e.shiftKey && e.key.startsWith('Arrow') ? 'Shift' : '') + e.key);
+					draw();
+				}
+			} else return;
+			e.preventDefault();
+		});
+		document.addEventListener('keyup', (e) => {
+			if (e.key === 'Meta' || e.key === 'Shift') held.clear(); // the Mac does not tell when the other key is let go
+			held.delete(e.key);
+			held.delete('Shift' + e.key);
+		});
+		window.addEventListener('blur', () => held.clear());
+
+		// One step closer or farther. On the way out the flat map stops once at the whole world before it becomes a globe.
+		const closer = (x, y, times) => glideTo(x, y, Math.min(BIGGEST, (glide ? glide.to : size) * times));
+		const farther = (x, y, times) => {
+			const now = glide ? glide.to : size, next = now / times;
+			if (goal) glideTo(x, y, Math.max(ballFit, next));
+			else glideTo(x, y, now > flatFit * 1.05 ? Math.max(flatFit, next) : flatFit * 0.8);
 		};
 
 		const becomeBall = (on) => {
@@ -1087,18 +1125,28 @@ VA|Vatican City|12.45|41.9|0.01|
 
 		// One finger or the mouse moves the map, two fingers or the wheel enlarge it, a double tap comes closer and, at the end, back.
 		const fingers = new Map();
-		let moved = 0, lastTap = { at: 0, x: 0, y: 0 };
+		let moved = 0, lastTap = { at: 0, x: 0, y: 0 }, pair = null, slide = null;
 		const spread = () => {
 			const [a, b] = [...fingers.values()];
 			return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, gap: Math.hypot(a.x - b.x, a.y - b.y) || 1 };
 		};
+		const isSecond = (e) => e.timeStamp - lastTap.at < 320 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30;
 		map.addEventListener('pointerdown', (e) => {
-			if (e.button) return;
+			if (e.button || e.ctrlKey) return;
 			glide = null;
 			map.setPointerCapture(e.pointerId);
-			if (!fingers.size) moved = 0;
+			if (!fingers.size) {
+				moved = 0;
+				pair = null;
+				// A second tap that stays down and slides changes the size with one finger.
+				slide = e.pointerType === 'touch' && isSecond(e) ? { x: e.clientX, y: e.clientY } : null;
+			}
 			fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-			if (fingers.size > 1) moved = 99;
+			if (fingers.size > 1) {
+				moved = 99;
+				slide = null;
+				pair = fingers.size === 2 ? { at: e.timeStamp, drift: 0, ...spread() } : null;
+			}
 		});
 		map.addEventListener('pointermove', (e) => {
 			const finger = fingers.get(e.pointerId);
@@ -1110,6 +1158,7 @@ VA|Vatican City|12.45|41.9|0.01|
 				const was = spread();
 				fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 				const now = spread();
+				if (pair) pair.drift += Math.hypot(now.x - was.x, now.y - was.y) + Math.abs(now.gap - was.gap);
 				moveBy(now.x - was.x, now.y - was.y, now.y);
 				zoomAt(now.x, now.y, size * now.gap / was.gap);
 				return;
@@ -1118,25 +1167,47 @@ VA|Vatican City|12.45|41.9|0.01|
 			moved += Math.hypot(dx, dy);
 			fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 			if (moved < 6) return;
+			if (slide) return zoomAt(slide.x, slide.y, size * Math.exp(dy * 0.012));
 			map.classList.add('dragged');
 			moveBy(dx, dy, e.clientY);
+		});
+		// The first tap of a double one has already marked a country; that was not meant.
+		const takeBack = () => {
+			if (lastTap.code) change(lastTap.code);
+			lastTap.code = null;
+		};
+		// A double click with the right button, or with Ctrl on the Mac, goes one step farther.
+		let lastRight = { at: 0, x: 0, y: 0 };
+		map.addEventListener('contextmenu', (e) => {
+			const second = e.timeStamp - lastRight.at < 450 && Math.hypot(e.clientX - lastRight.x, e.clientY - lastRight.y) < 20;
+			lastRight = { at: second ? 0 : e.timeStamp, x: e.clientX, y: e.clientY };
+			if (second) farther(e.clientX, e.clientY, 2.5);
 		});
 		const lift = (e) => {
 			if (!fingers.delete(e.pointerId) || fingers.size) return;
 			map.classList.remove('dragged');
-			if (e.type !== 'pointerup' || moved >= 6) return;
+			if (e.type !== 'pointerup') return;
+			// A tap with two fingers goes one step farther.
+			if (pair && e.timeStamp - pair.at < 300 && pair.drift < 12) return farther(pair.x, pair.y, 2.5);
+			if (slide && moved >= 6) {
+				takeBack();
+				lastTap.at = 0;
+			}
+			if (moved >= 6) return;
 			const { clientX: x, clientY: y } = e;
-			if (e.timeStamp - lastTap.at < 320 && Math.hypot(x - lastTap.x, y - lastTap.y) < 30) {
+			if (isSecond(e)) {
+				takeBack();
 				lastTap.at = 0;
 				glideTo(x, y, size > BIGGEST * 0.9 ? flatFit * 0.8 : size * 2.5);
 				return;
 			}
-			lastTap = { at: e.timeStamp, x, y };
+			lastTap = { at: e.timeStamp, x, y, code: null };
 			if (editing && key) {
 				const found = countryAt(x, y, e.pointerType === 'touch');
 				if (!found) return;
 				showCountry(found);
 				change(found.code);
+				lastTap.code = found.code;
 			} else if (e.pointerType === 'touch') {
 				const found = countryAt(x, y, true);
 				showCountry(found && found.code === here ? null : found);
