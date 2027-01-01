@@ -36,6 +36,7 @@
 			height: 100dvh;
 			background: #ffffff;
 			overflow: hidden;
+			overscroll-behavior: none; /* two fingers sideways do not leaf back to the last page */
 			font-family: Helvetica, Arial, Sans-Serif;
 			user-select: none;
 			-webkit-user-select: none;
@@ -54,6 +55,7 @@
 			height: 100vh;
 			height: 100dvh;
 			touch-action: none;
+			cursor: grab;
 			-webkit-mask-image: linear-gradient(transparent, #000000 24px);
 			mask-image: linear-gradient(transparent, #000000 24px);
 		}
@@ -91,10 +93,6 @@
 		.country,
 		.tooltip-container .tooltip-text {
 			text-shadow: 0 0 2px var(--border), 0 0 3px var(--border), 0 0 5px var(--border), 0 0 8px var(--border), 0 0 12px var(--border);
-		}
-
-		.map.close {
-			cursor: grab;
 		}
 
 		.map.dragged {
@@ -734,14 +732,23 @@ VA|Vatican City|12.45|41.9|0.01|
 
 		// The view: the place in the middle, the size of the Earth's radius in pixels, and the shape of the map (0 = flat, 1 = globe). The page opens as a globe.
 		const SOUTH = high(-56 * RAD), NORTH = high(83.7 * RAD), BIGGEST = 4000;
-		let midLon = 11 * RAD, midLat = 24 * RAD, size = 0, ball = 1, goal = 1;
-		let mapW = 0, mapH = 0, fullH = 0, flatFit = 1, ballFit = 1;
+		let midLon = 11 * RAD, midLat = 24 * RAD, size = 0, ball = 1;
+		let mapW = 0, mapH = 0, fullH = 0, ballFit = 1;
+
+		// The shape depends on the size alone, so the way from the globe to the flat map and the way back are the same.
+		const shape = () => {
+			const part = within(Math.log(size / ballFit / 2.3) / Math.log(3.7 / 2.3), 0, 1);
+			ball = 1 - part * part * (3 - 2 * part);
+			if (ball > 0.9999) ball = 1;
+			if (ball < 0.0001) ball = 0;
+		};
 
 		// How far north or south the middle may go: a flat map stays in the window, a globe is not turned upside down.
-		const holdLat = (lat, asBall) => {
-			if (asBall) return within(lat, -75 * RAD, 75 * RAD);
-			const half = (mapH / 2 - 28) / size;
-			return 2 * half >= NORTH - SOUTH ? latOf((NORTH + SOUTH) / 2) : latOf(within(high(lat), SOUTH + half, NORTH - half));
+		const holdLat = (lat) => {
+			const half = (mapH / 2 - 28) / size, pole = 75 * RAD;
+			const whole = 2 * half >= NORTH - SOUTH;
+			const south = whole ? 0 : latOf(SOUTH + half), north = whole ? 0 : latOf(NORTH - half);
+			return within(lat, south + (-pole - south) * ball, north + (pole - north) * ball);
 		};
 
 		// A place on the screen. Between flat and globe the Earth unrolls like a sheet that is bent less and less.
@@ -768,25 +775,46 @@ VA|Vatican City|12.45|41.9|0.01|
 				spot.y += (midHigh - h - spot.y) * flatness;
 			}
 		};
-		let midHigh = 0, ballSin = 0, ballCos = 1, flatness = 1, sight = 0;
+		let midHigh = 0, ballSin = 0, ballCos = 1, flatness = 1, sight = 0, ballSin1 = 0, ballCos1 = 1;
 		const aim = () => {
 			midHigh = high(midLat);
 			ballSin = Math.sin(midLat * ball);
 			ballCos = Math.cos(midLat * ball);
 			const part = within((0.5 - ball) / 0.5, 0, 1);
 			flatness = part * part * (3 - 2 * part);
-			sight = Math.asin(Math.min(1, Math.hypot(mapW / 2, fullH - mapH / 2) / size));
+			ballSin1 = Math.sin(midLat);
+			ballCos1 = Math.cos(midLat);
+			// How far from the middle the window reaches, with room to spare while the globe is half open.
+			sight = (ball === 1 ? 1 : 1.5) * Math.asin(Math.min(1, Math.hypot(mapW / 2, fullH - mapH / 2) / size));
 		};
 
 		// The place on the Earth at a point of the window, or nothing beside the globe.
 		const placeAt = (x, y) => {
 			x = (x - mapW / 2) / size;
 			y = (mapH / 2 - y) / size;
-			if (goal) {
-				const far = Math.hypot(x, y);
+			const far = Math.hypot(x, y);
+			if (ball === 1) {
 				if (far >= 0.999) return null;
 				const z = Math.sqrt(1 - far * far), s = Math.sin(midLat), c = Math.cos(midLat);
 				return { lon: midLon + Math.atan2(x, z * c - y * s), lat: Math.asin(z * s + y * c) };
+			}
+			if (ball > 0) { // between the two the place is found step by step
+				if (far * ball >= 0.99) return null;
+				aim();
+				const at = (away, lat) => {
+					project(away, lat, wide(lat), high(lat));
+					return [spot.x, -spot.y];
+				};
+				let away = 0, lat = midLat;
+				for (let i = 0; i < 25; i++) {
+					const [px, py] = at(away, lat), [ax, ay] = at(away + 1e-4, lat), [bx, by] = at(away, lat + 1e-4);
+					const ex = x - px, ey = y - py;
+					if (Math.hypot(ex, ey) < 1e-5) return { lon: midLon + away, lat };
+					const a = (ax - px) * 1e4, b = (bx - px) * 1e4, c = (ay - py) * 1e4, d = (by - py) * 1e4, whole = a * d - b * c || 1e-9;
+					away = within(away + within((ex * d - ey * b) / whole, -0.5, 0.5), -Math.PI, Math.PI);
+					lat = within(lat + within((ey * a - ex * c) / whole, -0.4, 0.4), -1.55, 1.55);
+				}
+				return null;
 			}
 			const up = high(midLat) + y;
 			if (Math.abs(up) > 1.317) return null;
@@ -803,7 +831,7 @@ VA|Vatican City|12.45|41.9|0.01|
 
 		const trace = (path, full) => {
 			const ring = !moving || size > 1500 ? full : size < 450 ? full.rough : full.light;
-			if (ball === 1 && ballSin * ring.up + ballCos * ring.flat * Math.cos(ring.mid - midLon) < Math.cos(Math.min(Math.PI, sight + ring.reach))) return;
+			if (ball && ballSin1 * ring.up + ballCos1 * ring.flat * Math.cos(ring.mid - midLon) < Math.cos(Math.min(Math.PI, sight + ring.reach))) return;
 			const shift = TURN * Math.round(((ring.west + ring.east) / 2 - midLon) / TURN) + midLon;
 			const west = ring.west - shift, east = ring.east - shift;
 			// A country cut by the edge of the flat map is drawn at both ends of it.
@@ -890,7 +918,7 @@ VA|Vatican City|12.45|41.9|0.01|
 			// Countries too small to be seen are dots: the visited ones always, the others once the map is enlarged.
 			for (const c of small) {
 				c.dot = null;
-				if (c.size * size > 6 || !(visited.has(c.code) || size > Math.max(flatFit * 2.5, ballFit * 1.2))) continue;
+				if (c.size * size > 6 || !(visited.has(c.code) || size > ballFit * 1.2)) continue;
 				project(around(c.lon - midLon), c.lat, wide(c.lat), high(c.lat));
 				if (!spot.front) continue;
 				c.dot = { x: cx + spot.x * size, y: cy + spot.y * size };
@@ -902,11 +930,10 @@ VA|Vatican City|12.45|41.9|0.01|
 				brush.stroke(dot);
 			}
 			brush.restore();
-			map.classList.toggle('close', goal === 1 || size > flatFit * 1.01);
-			document.body.classList.toggle('over', size > (goal ? ballFit : flatFit) * 1.25);
+			document.body.classList.toggle('over', size > ballFit * 1.25);
 		};
 
-		// Everything that moves: colours that fade, the glide of a double tap, and the map that becomes a globe or opens again.
+		// Everything that moves: colours that fade, the glide of a double tap, and the keys that are held down.
 		let moving = false, stillTimer = 0;
 		const move = () => {
 			moving = true;
@@ -917,11 +944,10 @@ VA|Vatican City|12.45|41.9|0.01|
 			}, 160);
 			draw();
 		};
-		let drawing = 0, before = 0, glide = null, change3d = null;
+		let drawing = 0, before = 0, glide = null;
 		const draw = () => {
 			if (!drawing) drawing = requestAnimationFrame(step);
 		};
-		const ease = (part) => part < 0.5 ? 4 * part ** 3 : 1 - (2 - 2 * part) ** 3 / 2;
 		const step = (now) => {
 			const passed = before ? Math.min(50, now - before) : 16;
 			drawing = 0;
@@ -930,20 +956,6 @@ VA|Vatican City|12.45|41.9|0.01|
 				glide.part = Math.min(1, glide.part + passed / 350);
 				zoomAt(glide.x, glide.y, glide.from * (glide.to / glide.from) ** (1 - (1 - glide.part) ** 3));
 				if (glide && glide.part === 1) glide = null;
-				more = true;
-			}
-			if (change3d) {
-				move();
-				change3d.part = Math.min(1, change3d.part + passed / (still.matches ? 1 : 1000));
-				const part = ease(change3d.part);
-				ball = change3d.ball + (goal - change3d.ball) * part;
-				if (goal) size = change3d.size * (ballFit / change3d.size) ** part;
-				const aimLat = goal ? change3d.lat : holdLat(midLat, false);
-				midLat = goal ? change3d.from + (aimLat - change3d.from) * part : midLat + (aimLat - midLat) * part;
-				if (change3d.part === 1) {
-					ball = goal;
-					change3d = null;
-				}
 				more = true;
 			}
 			if (held.size) {
@@ -992,22 +1004,9 @@ VA|Vatican City|12.45|41.9|0.01|
 		});
 		window.addEventListener('blur', () => held.clear());
 
-		// One step closer or farther. On the way out the flat map stops once at the whole world before it becomes a globe.
+		// One step closer or farther.
 		const closer = (x, y, times) => glideTo(x, y, Math.min(BIGGEST, (glide ? glide.to : size) * times));
-		const farther = (x, y, times) => {
-			const now = glide ? glide.to : size, next = now / times;
-			if (goal) glideTo(x, y, Math.max(ballFit, next));
-			else glideTo(x, y, now > flatFit * 1.05 ? Math.max(flatFit, next) : flatFit * 0.8);
-		};
-
-		const becomeBall = (on) => {
-			goal = on ? 1 : 0;
-			glide = null;
-			// A new globe shows the north a little more, as globes do; one made from a place keeps that place.
-			change3d = { part: 0, ball, size, from: midLat, lat: on ? within(midLat, 24 * RAD, 60 * RAD) : 0 };
-			showCountry(null);
-			draw();
-		};
+		const farther = (x, y, times) => glideTo(x, y, Math.max(ballFit, (glide ? glide.to : size) / times));
 
 		const measure = () => {
 			mapW = map.clientWidth || innerWidth;
@@ -1018,41 +1017,28 @@ VA|Vatican City|12.45|41.9|0.01|
 			map.width = mapW * ratio;
 			map.height = fullH * ratio;
 			brush.setTransform(ratio, 0, 0, ratio, 0, 0);
-			const edge = Math.max(2, (innerWidth - 400) * 0.03);
-			const was = goal ? ballFit : flatFit;
-			flatFit = Math.min((mapW - edge * 2) / 5.413, (mapH - 56) / (NORTH - SOUTH));
+			const was = ballFit;
 			ballFit = Math.min(mapW * 0.46, (mapH - 64) / 2);
-			size = size ? size / was * (goal ? ballFit : flatFit) : ballFit;
-			midLat = holdLat(midLat, goal);
+			size = size ? size / was * ballFit : ballFit;
+			shape();
+			midLat = holdLat(midLat);
 			drawing && cancelAnimationFrame(drawing);
 			drawing = 0;
 			draw();
 		};
 
 		// Enlarges around a point of the window, so that the place under the finger or the mouse stays there.
-		// The flat map, made smaller than the window, becomes a globe; the globe, when it comes closer, opens into the flat map.
-		let restTimer = 0;
 		const zoomAt = (x, y, next) => {
-			if (change3d && goal) return;
 			const place = placeAt(x, y);
-			size = within(next, goal ? ballFit : flatFit * 0.8, BIGGEST);
-			for (let i = 0; place && i < (goal ? 3 : 1); i++) {
+			size = within(next, ballFit, BIGGEST);
+			shape();
+			for (let i = 0; place && i < (ball ? 3 : 1); i++) {
 				const now = placeAt(x, y);
 				if (!now) break;
 				midLon += around(place.lon - now.lon);
-				if (goal) midLat = holdLat(midLat + place.lat - now.lat, true);
-				else if (!change3d) midLat = holdLat(latOf(high(midLat) + high(place.lat) - high(now.lat)), false);
+				midLat = holdLat(ball ? midLat + place.lat - now.lat : latOf(high(midLat) + high(place.lat) - high(now.lat)));
 			}
-			clearTimeout(restTimer);
-			if (!goal && !change3d && size < flatFit * 0.85) becomeBall(true);
-			else if (goal && size > ballFit * 3) becomeBall(false);
-			else if (!goal && size < flatFit) restTimer = setTimeout(rest, 180);
 			move();
-		};
-		// A map made only a little smaller comes back to its size.
-		const rest = () => {
-			if (fingers.size > 1) restTimer = setTimeout(rest, 180);
-			else if (!goal && size < flatFit) glideTo(mapW / 2, mapH / 2, flatFit);
 		};
 		const glideTo = (x, y, to) => {
 			if (still.matches) return zoomAt(x, y, to);
@@ -1061,14 +1047,10 @@ VA|Vatican City|12.45|41.9|0.01|
 		};
 		// Moves the map with the finger. Sideways the Earth turns, so there is no end on the left or right.
 		const moveBy = (dx, dy, y) => {
-			if (change3d) return;
-			if (goal) {
-				midLon -= dx / size / Math.max(0.35, Math.cos(midLat));
-				midLat = holdLat(midLat + dy / size, true);
-			} else {
-				midLon -= dx / size / wide(latOf(within(high(midLat) + (mapH / 2 - y) / size, -1.3, 1.3)));
-				midLat = holdLat(latOf(high(midLat) + dy / size), false);
-			}
+			const level = within(high(midLat) + (mapH / 2 - y) / size, -1.3, 1.3);
+			const flatLat = latOf(within(high(midLat) + dy / size, -1.3, 1.3));
+			midLon -= dx / size * (ball / Math.max(0.35, Math.cos(midLat)) + (1 - ball) / wide(latOf(level)));
+			midLat = holdLat(ball * (midLat + dy / size) + (1 - ball) * flatLat);
 			midLon = around(midLon);
 			move();
 		};
@@ -1104,7 +1086,6 @@ VA|Vatican City|12.45|41.9|0.01|
 			return inside;
 		};
 		const countryAt = (x, y, touch) => {
-			if (change3d) return null;
 			let best = null, near = touch ? 16 : 5;
 			for (const c of small) {
 				const gap = c.dot ? Math.hypot(c.dot.x - x, c.dot.y - y) : 99;
@@ -1200,7 +1181,7 @@ VA|Vatican City|12.45|41.9|0.01|
 			if (isSecond(e)) {
 				takeBack();
 				lastTap.at = 0;
-				glideTo(x, y, size > BIGGEST * 0.9 ? flatFit * 0.8 : size * 2.5);
+				glideTo(x, y, size > BIGGEST * 0.9 ? ballFit : size * 2.5);
 				return;
 			}
 			lastTap = { at: e.timeStamp, x, y, code: null };
@@ -1220,11 +1201,18 @@ VA|Vatican City|12.45|41.9|0.01|
 		map.addEventListener('pointerleave', (e) => {
 			if (e.pointerType !== 'touch') showCountry(null);
 		});
+		// Two fingers up and down on the trackpad change the size, sideways they move the map. The first direction holds until the fingers rest or clearly turn.
+		let sideways = false, lastWheel = 0;
 		map.addEventListener('wheel', (e) => {
 			e.preventDefault();
 			glide = null;
-			const turn = Math.max(-60, Math.min(60, e.deltaMode ? e.deltaY * 20 : e.deltaY));
-			zoomAt(e.clientX, e.clientY, size * Math.exp(-turn * (e.ctrlKey ? 0.012 : 0.004)));
+			const unit = e.deltaMode ? 20 : 1, x = e.deltaX * unit, y = e.deltaY * unit;
+			if (e.ctrlKey) sideways = false;
+			else if (e.timeStamp - lastWheel > 150) sideways = Math.abs(x) > Math.abs(y);
+			else if (Math.abs(sideways ? y : x) > 3 * Math.abs(sideways ? x : y) + 3) sideways = !sideways;
+			lastWheel = e.timeStamp;
+			if (sideways) return moveBy(-x, 0, e.clientY);
+			zoomAt(e.clientX, e.clientY, size * Math.exp(-within(y, -60, 60) * (e.ctrlKey ? 0.012 : 0.004)));
 		}, { passive: false });
 		// Safari on the Mac has its own events for two fingers on the trackpad.
 		let pinched = 1;
