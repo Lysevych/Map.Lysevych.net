@@ -45,18 +45,55 @@
 			-webkit-user-drag: none;
 		}
 
-		/* The map fills the window above the caption and melts into the page at its edges when it is enlarged. */
+		/* The map fills the whole window and melts into the page where browsers have their bars. */
 		.map {
-			--low: calc(clamp(20px, 3vw, 3vw) + clamp(50px, 3vw, 3vw) + 48px);
 			position: fixed;
 			top: 0;
 			left: 0;
 			width: 100%;
-			height: calc(100vh - var(--low));
-			height: calc(100dvh - var(--low));
+			height: 100vh;
+			height: 100dvh;
 			touch-action: none;
-			-webkit-mask-image: linear-gradient(transparent, #000000 24px, #000000 calc(100% - 24px), transparent);
-			mask-image: linear-gradient(transparent, #000000 24px, #000000 calc(100% - 24px), transparent);
+			-webkit-mask-image: linear-gradient(transparent, #000000 24px);
+			mask-image: linear-gradient(transparent, #000000 24px);
+		}
+
+		@media (hover: none) and (pointer: coarse) {
+			.map {
+				-webkit-mask-image: linear-gradient(transparent, #000000 24px, #000000 calc(100% - 24px), transparent);
+				mask-image: linear-gradient(transparent, #000000 24px, #000000 calc(100% - 24px), transparent);
+			}
+		}
+
+		/* Over the map the fox gets a thin edge in the page colour, as the countries have. */
+		.tooltip-container a::before {
+			content: "";
+			position: absolute;
+			inset: -4px;
+			border-radius: 50%;
+			background: var(--border);
+			opacity: 0;
+			transition: opacity 0.4s ease;
+		}
+
+		.over .tooltip-container a::before {
+			opacity: 1;
+		}
+
+		@media (prefers-reduced-motion: no-preference) {
+			.tooltip-container a::before {
+				transition: opacity 0.4s ease, scale 0.45s cubic-bezier(0.34, 1.5, 0.64, 1);
+			}
+
+			.tooltip-container:has(.visible) a::before {
+				scale: 1.08;
+			}
+		}
+
+		/* Words over the map, with the same edge. */
+		.country,
+		.tooltip-container .tooltip-text {
+			text-shadow: 0 0 2px var(--border), 0 0 3px var(--border), 0 0 5px var(--border), 0 0 8px var(--border), 0 0 12px var(--border);
 		}
 
 		.map.close {
@@ -233,17 +270,13 @@
 
 		/* Phones on their side: everything closer together, so that the map keeps its room. */
 		@media (orientation: landscape) and (max-height: 500px) {
-			.map {
-				--low: 88px;
-			}
-
 			.tooltip-container {
 				bottom: 14px;
 			}
 
 			.country,
 			.key {
-				bottom: 70px;
+				bottom: 76px;
 			}
 
 			.tooltip-text {
@@ -652,11 +685,11 @@ VA|Vatican City|12.45|41.9|0.01|
 		};
 
 		// A lighter copy of an outline, used only while the map moves, so that it moves smoothly on any device.
-		const thin = (ring) => {
+		const thin = (ring, gap) => {
 			const keep = [];
 			let a = 9, b = 9;
 			for (let i = 0; i < ring.n; i++) {
-				if (i && i < ring.n - 1 && Math.hypot((ring.lon[i] - a) * Math.cos(ring.lat[i]), ring.lat[i] - b) < 0.005) continue;
+				if (i && i < ring.n - 1 && Math.hypot((ring.lon[i] - a) * Math.cos(ring.lat[i]), ring.lat[i] - b) < gap) continue;
 				keep.push(i);
 				a = ring.lon[i];
 				b = ring.lat[i];
@@ -680,7 +713,14 @@ VA|Vatican City|12.45|41.9|0.01|
 					ring.south = Math.min(ring.south, lat);
 					ring.north = Math.max(ring.north, lat);
 				}
-				return { ...ring, light: thin(ring) };
+				// The middle and the reach of the outline, to skip what is out of sight on a large globe.
+				ring.mid = (ring.west + ring.east) / 2;
+				const middle = (ring.south + ring.north) / 2;
+				ring.up = Math.sin(middle);
+				ring.flat = Math.cos(middle);
+				ring.reach = 0;
+				for (let i = 0; i < n; i++) ring.reach = Math.max(ring.reach, Math.acos(within(ring.up * Math.sin(ring.lat[i]) + ring.flat * Math.cos(ring.lat[i]) * Math.cos(ring.lon[i] - ring.mid), -1, 1)));
+				return { ...ring, rough: thin(ring, 0.005), light: thin(ring, 0.0022) };
 			});
 			return { code, name, lon: x * RAD, lat: y * RAD, size: size / 369.5, rings, been: 0, glow: 0 };
 		});
@@ -696,7 +736,7 @@ VA|Vatican City|12.45|41.9|0.01|
 		// The view: the place in the middle, the size of the Earth's radius in pixels, and the shape of the map (0 = flat, 1 = globe). The page opens as a globe.
 		const SOUTH = high(-56 * RAD), NORTH = high(83.7 * RAD), BIGGEST = 4000;
 		let midLon = 11 * RAD, midLat = 24 * RAD, size = 0, ball = 1, goal = 1;
-		let mapW = 0, mapH = 0, flatFit = 1, ballFit = 1;
+		let mapW = 0, mapH = 0, fullH = 0, flatFit = 1, ballFit = 1;
 
 		// How far north or south the middle may go: a flat map stays in the window, a globe is not turned upside down.
 		const holdLat = (lat, asBall) => {
@@ -729,13 +769,14 @@ VA|Vatican City|12.45|41.9|0.01|
 				spot.y += (midHigh - h - spot.y) * flatness;
 			}
 		};
-		let midHigh = 0, ballSin = 0, ballCos = 1, flatness = 1;
+		let midHigh = 0, ballSin = 0, ballCos = 1, flatness = 1, sight = 0;
 		const aim = () => {
 			midHigh = high(midLat);
 			ballSin = Math.sin(midLat * ball);
 			ballCos = Math.cos(midLat * ball);
 			const part = within((0.5 - ball) / 0.5, 0, 1);
 			flatness = part * part * (3 - 2 * part);
+			sight = Math.asin(Math.min(1, Math.hypot(mapW / 2, fullH - mapH / 2) / size));
 		};
 
 		// The place on the Earth at a point of the window, or nothing beside the globe.
@@ -762,7 +803,8 @@ VA|Vatican City|12.45|41.9|0.01|
 		};
 
 		const trace = (path, full) => {
-			const ring = moving && size < 900 ? full.light : full;
+			const ring = !moving || size > 1500 ? full : size < 450 ? full.rough : full.light;
+			if (ball === 1 && ballSin * ring.up + ballCos * ring.flat * Math.cos(ring.mid - midLon) < Math.cos(Math.min(Math.PI, sight + ring.reach))) return;
 			const shift = TURN * Math.round(((ring.west + ring.east) / 2 - midLon) / TURN) + midLon;
 			const west = ring.west - shift, east = ring.east - shift;
 			// A country cut by the edge of the flat map is drawn at both ends of it.
@@ -772,7 +814,7 @@ VA|Vatican City|12.45|41.9|0.01|
 					const w = Math.max(0.3, Math.min(wide(ring.south), wide(ring.north)));
 					const half = mapW / 2 / size / w;
 					const middle = mapH / 2 / size;
-					if (west + copy > half || east + copy < -half || high(ring.south) > midHigh + middle || high(ring.north) < midHigh - middle) continue;
+					if (west + copy > half || east + copy < -half || high(ring.south) > midHigh + middle || high(ring.north) < midHigh - (fullH - mapH / 2) / size) continue;
 				}
 				let seen = false;
 				const { n, lon, lat, wide: w, high: h } = ring;
@@ -798,7 +840,7 @@ VA|Vatican City|12.45|41.9|0.01|
 
 		const paint = () => {
 			aim();
-			brush.clearRect(0, 0, mapW, mapH);
+			brush.clearRect(0, 0, mapW, fullH);
 			brush.save();
 			const cx = mapW / 2, cy = mapH / 2;
 			// The globe itself: a pale ball that fades as it opens.
@@ -849,7 +891,7 @@ VA|Vatican City|12.45|41.9|0.01|
 			// Countries too small to be seen are dots: the visited ones always, the others once the map is enlarged.
 			for (const c of small) {
 				c.dot = null;
-				if (c.size * size > 6 || !(visited.has(c.code) || size > flatFit * 2.5 && !goal)) continue;
+				if (c.size * size > 6 || !(visited.has(c.code) || size > Math.max(flatFit * 2.5, ballFit * 1.2))) continue;
 				project(around(c.lon - midLon), c.lat, wide(c.lat), high(c.lat));
 				if (!spot.front) continue;
 				c.dot = { x: cx + spot.x * size, y: cy + spot.y * size };
@@ -862,6 +904,7 @@ VA|Vatican City|12.45|41.9|0.01|
 			}
 			brush.restore();
 			map.classList.toggle('close', goal === 1 || size > flatFit * 1.01);
+			document.body.classList.toggle('over', size > (goal ? ballFit : flatFit) * 1.25);
 		};
 
 		// Everything that moves: colours that fade, the glide of a double tap, and the map that becomes a globe or opens again.
@@ -928,10 +971,12 @@ VA|Vatican City|12.45|41.9|0.01|
 
 		const measure = () => {
 			mapW = map.clientWidth || innerWidth;
-			mapH = map.clientHeight || innerHeight;
+			fullH = map.clientHeight || innerHeight;
+			// The middle of the view is the middle of the room above the fox and the caption; the map itself goes on behind them.
+			mapH = document.getElementById('tooltipLink').getBoundingClientRect().top - (fullH > 500 ? 48 : 24);
 			const ratio = Math.min(devicePixelRatio || 1, 3);
 			map.width = mapW * ratio;
-			map.height = mapH * ratio;
+			map.height = fullH * ratio;
 			brush.setTransform(ratio, 0, 0, ratio, 0, 0);
 			const edge = Math.max(2, (innerWidth - 400) * 0.03);
 			const was = goal ? ballFit : flatFit;
@@ -960,7 +1005,7 @@ VA|Vatican City|12.45|41.9|0.01|
 			}
 			clearTimeout(restTimer);
 			if (!goal && !change3d && size < flatFit * 0.85) becomeBall(true);
-			else if (goal && size > ballFit * 1.6) becomeBall(false);
+			else if (goal && size > ballFit * 3) becomeBall(false);
 			else if (!goal && size < flatFit) restTimer = setTimeout(rest, 180);
 			move();
 		};
