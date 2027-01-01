@@ -65,12 +65,12 @@
 			}
 		}
 
-		/* Over the map the fox sits in a small cloud in the page colour, with soft edges. */
+		/* Over the map the fox sits in a small grey cloud with soft edges, light in the dark look too. */
 		.tooltip-container a::before {
 			content: "";
 			position: absolute;
 			inset: -62% -95%;
-			--puff: var(--border) 0%, color-mix(in srgb, var(--border) 92%, transparent) 30%, color-mix(in srgb, var(--border) 62%, transparent) 52%, color-mix(in srgb, var(--border) 24%, transparent) 76%, color-mix(in srgb, var(--border) 6%, transparent) 91%, transparent 100%;
+			--puff: var(--cloud) 0%, color-mix(in srgb, var(--cloud) 92%, transparent) 30%, color-mix(in srgb, var(--cloud) 62%, transparent) 52%, color-mix(in srgb, var(--cloud) 24%, transparent) 76%, color-mix(in srgb, var(--cloud) 6%, transparent) 91%, transparent 100%;
 			background:
 				radial-gradient(closest-side, var(--puff)) 50% 42% / 54% 84%,
 				radial-gradient(closest-side, var(--puff)) 14% 66% / 50% 62%,
@@ -109,6 +109,7 @@
 			--been-to: #666666;
 			--been-here: #555555;
 			--border: #ffffff;
+			--cloud: #f3f3f3;
 			--ball-light: #ffffff;
 			--ball-shade: #e9e9e9;
 		}
@@ -362,6 +363,7 @@
 				--been-to: #868686;
 				--been-here: #d0d0d0;
 				--border: #1c1c1c;
+				--cloud: #cccccc;
 				--ball-light: #303030;
 				--ball-shade: #242424;
 			}
