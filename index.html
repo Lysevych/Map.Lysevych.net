@@ -693,9 +693,9 @@ VA|Vatican City|12.45|41.9|0.01|
 			draw();
 		};
 
-		// The view: the place in the middle, the size of the Earth's radius in pixels, and the shape of the map (0 = flat, 1 = globe).
+		// The view: the place in the middle, the size of the Earth's radius in pixels, and the shape of the map (0 = flat, 1 = globe). The page opens as a globe.
 		const SOUTH = high(-56 * RAD), NORTH = high(83.7 * RAD), BIGGEST = 4000;
-		let midLon = 11 * RAD, midLat = 0, size = 0, ball = 0, goal = 0;
+		let midLon = 11 * RAD, midLat = 24 * RAD, size = 0, ball = 1, goal = 1;
 		let mapW = 0, mapH = 0, flatFit = 1, ballFit = 1;
 
 		// How far north or south the middle may go: a flat map stays in the window, a globe is not turned upside down.
@@ -937,7 +937,7 @@ VA|Vatican City|12.45|41.9|0.01|
 			const was = goal ? ballFit : flatFit;
 			flatFit = Math.min((mapW - edge * 2) / 5.413, (mapH - 56) / (NORTH - SOUTH));
 			ballFit = Math.min(mapW * 0.46, (mapH - 64) / 2);
-			size = size ? size / was * (goal ? ballFit : flatFit) : flatFit;
+			size = size ? size / was * (goal ? ballFit : flatFit) : ballFit;
 			midLat = holdLat(midLat, goal);
 			drawing && cancelAnimationFrame(drawing);
 			drawing = 0;
@@ -1083,7 +1083,7 @@ VA|Vatican City|12.45|41.9|0.01|
 			const { clientX: x, clientY: y } = e;
 			if (e.timeStamp - lastTap.at < 320 && Math.hypot(x - lastTap.x, y - lastTap.y) < 30) {
 				lastTap.at = 0;
-				glideTo(x, y, size > BIGGEST * 0.9 ? flatFit : size * 2.5);
+				glideTo(x, y, size > BIGGEST * 0.9 ? flatFit * 0.8 : size * 2.5);
 				return;
 			}
 			lastTap = { at: e.timeStamp, x, y };
