@@ -109,6 +109,8 @@
 			--border: #ffffff;
 			--cloud: #f3f3f3;
 			--ball-light: #ffffff;
+			--flag-blue: #6c88a8; /* the flag of Ukraine, softened to sit among the greys */
+			--flag-yellow: #dcc678;
 			--ball-shade: #e9e9e9;
 		}
 
@@ -363,6 +365,8 @@
 				--border: #1c1c1c;
 				--cloud: #cccccc;
 				--ball-light: #303030;
+				--flag-blue: #6685a8;
+				--flag-yellow: #cdb96f;
 				--ball-shade: #242424;
 			}
 
@@ -825,7 +829,7 @@ VA|Vatican City|12.45|41.9|0.01|
 		let colours = {};
 		const readColours = () => {
 			const all = getComputedStyle(document.documentElement);
-			for (const name of ['land', 'here', 'been-from', 'been-to', 'been-here', 'border', 'ball-light', 'ball-shade']) colours[name] = all.getPropertyValue(`--${name}`).trim();
+			for (const name of ['land', 'here', 'been-from', 'been-to', 'been-here', 'border', 'ball-light', 'ball-shade', 'flag-blue', 'flag-yellow']) colours[name] = all.getPropertyValue(`--${name}`).trim();
 			draw();
 		};
 
@@ -875,11 +879,11 @@ VA|Vatican City|12.45|41.9|0.01|
 			};
 			for (let lon = 21; lon <= 41; lon++) corner(lon, 48.6);
 			for (let lon = 41; lon >= 21; lon--) corner(lon, 43);
-			brush.fillStyle = '#0057b7';
+			brush.fillStyle = colours['flag-blue'];
 			brush.fill(shape);
 			brush.save();
 			brush.clip(shape);
-			brush.fillStyle = '#ffd700';
+			brush.fillStyle = colours['flag-yellow'];
 			brush.fill(south);
 			brush.restore();
 			if (ukraine.glow < 0.01) return;
