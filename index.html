@@ -865,6 +865,30 @@ VA|Vatican City|12.45|41.9|0.01|
 		const longest = Math.max(...countries.flatMap(c => c.rings.map(ring => ring.n)));
 		const xs = new Float64Array(longest), ys = new Float64Array(longest);
 
+		// Ukraine always wears its flag: blue above, yellow below a line along the middle latitude, whatever the shape of the map.
+		const ukraine = byCode.get('UA');
+		const flag = () => {
+			const shape = shapeOf([ukraine]), south = new Path2D();
+			const corner = (lon, lat) => {
+				project(around(lon * RAD - midLon), lat * RAD, wide(lat * RAD), high(lat * RAD));
+				south.lineTo(mapW / 2 + spot.x * size, mapH / 2 + spot.y * size);
+			};
+			for (let lon = 21; lon <= 41; lon++) corner(lon, 48.6);
+			for (let lon = 41; lon >= 21; lon--) corner(lon, 43);
+			brush.fillStyle = '#0057b7';
+			brush.fill(shape);
+			brush.save();
+			brush.clip(shape);
+			brush.fillStyle = '#ffd700';
+			brush.fill(south);
+			brush.restore();
+			if (ukraine.glow < 0.01) return;
+			brush.globalAlpha = ukraine.glow * 0.18;
+			brush.fillStyle = '#000000';
+			brush.fill(shape);
+			brush.globalAlpha = 1;
+		};
+
 		const paint = () => {
 			aim();
 			brush.clearRect(0, 0, mapW, fullH);
@@ -910,7 +934,8 @@ VA|Vatican City|12.45|41.9|0.01|
 				}
 				brush.globalAlpha = 1;
 			};
-			for (const c of countries) if (c.been || c.glow) layers(c, shapeOf([c]));
+			for (const c of countries) if (c !== ukraine && (c.been || c.glow)) layers(c, shapeOf([c]));
+			flag();
 			const line = within(size / 370, 0.3, 0.8);
 			brush.strokeStyle = colours.border;
 			brush.lineWidth = line;
