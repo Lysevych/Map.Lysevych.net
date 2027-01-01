@@ -122,6 +122,54 @@
 			transition: opacity 0.5s ease, transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
 		}
 
+		/* Marking (the address with #edit): a field for the key, shown only until the key is given. */
+		.key {
+			position: fixed;
+			left: 50%;
+			bottom: calc(clamp(20px, 3vw, 3vw) + clamp(50px, 3vw, 3vw) + 20px);
+			transform: translateX(-50%);
+			z-index: 1001;
+			display: flex;
+			gap: 16px;
+			align-items: center;
+			padding: 10px 18px;
+			border-radius: 24px;
+			background: #ffffff;
+			color: #555555;
+			font-size: 15px;
+			white-space: nowrap;
+		}
+
+		.key[hidden] {
+			display: none;
+		}
+
+		.key a {
+			color: inherit;
+		}
+
+		.key input {
+			width: 170px;
+			padding: 6px 2px;
+			border: 0;
+			border-bottom: 1px solid #999999;
+			border-radius: 0;
+			outline: none;
+			background: none;
+			color: inherit;
+			font: 16px Helvetica, Arial, Sans-Serif; /* from 16px the iPhone does not enlarge the page */
+			user-select: text;
+			-webkit-user-select: text;
+		}
+
+		.editing .map {
+			cursor: pointer;
+		}
+
+		.editing .map.dragged {
+			cursor: grabbing;
+		}
+
 		body:has(#tooltip.visible) .country,
 		body:has(.tooltip-container a:focus-visible) .country {
 			opacity: 0;
@@ -214,7 +262,8 @@
 				bottom: 14px;
 			}
 
-			.country {
+			.country,
+			.key {
 				bottom: 70px;
 			}
 
@@ -334,8 +383,13 @@
 			}
 
 			.country,
+			.key,
 			.tooltip-text {
 				color: #bdbdbd;
+			}
+
+			.key {
+				background: #1c1c1c;
 			}
 		}
 	</style>
@@ -683,6 +737,11 @@
 	</main>
 	<div class="country" aria-live="polite"></div>
 
+	<form class="key" hidden>
+		<a href="https://github.com/settings/personal-access-tokens/new?name=Map.Lysevych.net&amp;description=Marks+countries+on+the+map&amp;expires_in=366&amp;contents=write" target="_blank" rel="noopener noreferrer">Get a key</a>
+		<input type="password" name="password" placeholder="Paste it here" aria-label="Key" autocomplete="current-password" required />
+	</form>
+
 	<div class="tooltip-container" id="tooltipContainer">
 		<div class="tooltip-text" id="tooltip" aria-hidden="true">Homepage</div>
 		<a href="https://lysevych.net/" id="tooltipLink" aria-label="Homepage">
@@ -691,12 +750,12 @@
 	</div>
 
 	<script>
-		// The countries I have visited, as two-letter codes: 'LT', 'UA' and so on.
-		const visited = [];
+		// The countries I have visited are kept in visited.json as two-letter codes. They are marked at the address with #edit (see below).
+		const visited = new Set();
 
-		document.addEventListener('contextmenu', e => e.preventDefault());
-		document.addEventListener('copy', e => e.preventDefault());
-		document.addEventListener('selectstart', e => e.preventDefault());
+		document.addEventListener('contextmenu', e => e.target.closest?.('.key') || e.preventDefault());
+		document.addEventListener('copy', e => e.target.closest?.('.key') || e.preventDefault());
+		document.addEventListener('selectstart', e => e.target.closest?.('.key') || e.preventDefault());
 		document.addEventListener('dragstart', e => e.preventDefault());
 
 		const map = document.querySelector('.map');
@@ -706,8 +765,11 @@
 		const partsOf = (code) => document.querySelectorAll(`#${code}, [data-of="${code}"]`);
 		const codeOf = (el) => el.dataset.of || el.id;
 
-		// The visited countries darken one after another.
-		visited.forEach((code, i) => setTimeout(() => partsOf(code).forEach(el => el.classList.add('visited')), 500 + Math.min(120, 2500 / visited.length) * i));
+		const mark = (code, on) => {
+			on ? visited.add(code) : visited.delete(code);
+			partsOf(code).forEach(el => el.classList.toggle('visited', on));
+			if (dots.some(dot => dot.dataset.of === code)) place();
+		};
 
 		// The view: how much the map is enlarged, and the point of the map in the middle of the window.
 		const W = 2000, H = 902, MOST = 14;
@@ -724,9 +786,9 @@
 			map.classList.toggle('close', zoom > 1.01);
 			// Countries too small to be seen are dots: the visited ones always, the others once the map is enlarged.
 			for (const dot of dots) {
-				const shown = dot.dataset.size * scale < 6 && (zoom > 2.5 || visited.includes(dot.dataset.of));
+				const shown = dot.dataset.size * scale < 6 && (zoom > 2.5 || visited.has(dot.dataset.of));
 				dot.classList.toggle('shown', shown);
-				if (shown) dot.setAttribute('r', (visited.includes(dot.dataset.of) ? 3.5 : 3) / scale);
+				if (shown) dot.setAttribute('r', (visited.has(dot.dataset.of) ? 3.5 : 3) / scale);
 			}
 		};
 
@@ -777,6 +839,11 @@
 				caption.textContent = el.dataset.name;
 				caption.classList.add('visible');
 			}, 100);
+		};
+		const say = (words) => {
+			clearTimeout(captionTimer);
+			caption.textContent = words;
+			caption.classList.add('visible');
 		};
 
 		// The country at a point; a finger also finds a small one close by.
@@ -851,7 +918,12 @@
 				return;
 			}
 			lastTap = { at: e.timeStamp, x, y };
-			if (e.pointerType === 'touch') {
+			if (editing && key) {
+				const found = countryAt(x, y, e.pointerType === 'touch');
+				if (!found) return;
+				showCountry(found);
+				change(codeOf(found));
+			} else if (e.pointerType === 'touch') {
 				const found = countryAt(x, y, true);
 				showCountry(found && codeOf(found) === here ? null : found);
 			}
@@ -880,6 +952,97 @@
 
 		measure();
 		window.addEventListener('resize', measure);
+
+		// Marking. At map.lysevych.net/#edit a click marks a country or clears it, and the list is saved to visited.json on GitHub.
+		// GitHub accepts it only with my key, which stays in this browser. Without the key the address does nothing.
+		const store = 'https://api.github.com/repos/Lysevych/Map.Lysevych.net/contents/visited.json';
+		const keyForm = document.querySelector('.key');
+		let key = localStorage.getItem('key');
+		let editing = false, saving = false, saveTimer = 0;
+		const changed = new Map(); // what has been clicked since the last save
+
+		const ask = async (options = {}) => {
+			const answer = await fetch(store, { cache: 'no-store', ...options, headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${key}` } });
+			if (answer.status === 401 || answer.status === 403) {
+				key = null;
+				localStorage.removeItem('key');
+				keyForm.hidden = false;
+				showCountry(null);
+			}
+			if (!answer.ok) throw Object.assign(new Error(answer.statusText), { status: answer.status });
+			return answer.json();
+		};
+		const read = async () => {
+			const file = await ask();
+			return { sha: file.sha, codes: new Set(JSON.parse(atob(file.content))) };
+		};
+
+		const save = async () => {
+			clearTimeout(saveTimer);
+			if (saving || !changed.size || !key) return;
+			saving = true;
+			const sent = new Map(changed);
+			try {
+				// Only the clicked countries are changed in the newest list, so two devices do not undo each other.
+				const { sha, codes } = await read();
+				sent.forEach((on, code) => on ? codes.add(code) : codes.delete(code));
+				const list = JSON.stringify([...codes].sort()) + '\n';
+				await ask({ method: 'PUT', body: JSON.stringify({ message: 'Visited countries', content: btoa(list), sha }) });
+				sent.forEach((on, code) => changed.get(code) === on && changed.delete(code));
+				if (!changed.size) say('Saved');
+			} catch (error) {
+				if (key) say('Not saved yet, trying again');
+			}
+			saving = false;
+			if (changed.size && key) saveTimer = setTimeout(save, 4000);
+		};
+		const change = (code) => {
+			mark(code, !visited.has(code));
+			changed.set(code, visited.has(code));
+			clearTimeout(saveTimer);
+			saveTimer = setTimeout(save, 1500);
+		};
+		document.addEventListener('visibilitychange', () => document.hidden && save());
+		window.addEventListener('beforeunload', (e) => {
+			if (!changed.size) return;
+			save();
+			e.preventDefault();
+		});
+
+		const startEditing = async () => {
+			editing = location.hash === '#edit';
+			document.body.classList.toggle('editing', editing);
+			keyForm.hidden = !editing || !!key;
+			if (!editing || !key) return;
+			try {
+				const { codes } = await read(); // newer than the page, which GitHub publishes about a minute later
+				for (const code of new Set([...visited, ...codes])) if (!changed.has(code)) mark(code, codes.has(code));
+				say('Click a country to mark it');
+				save();
+			} catch (error) {
+				if (key) say('GitHub does not answer, please reload the page');
+			}
+		};
+		const useKey = () => {
+			key = keyForm.password.value.trim();
+			if (!key) return;
+			localStorage.setItem('key', key);
+			keyForm.reset();
+			startEditing();
+		};
+		keyForm.addEventListener('submit', (e) => {
+			e.preventDefault();
+			useKey();
+		});
+		keyForm.password.addEventListener('paste', () => setTimeout(useKey));
+		window.addEventListener('hashchange', startEditing);
+
+		// The visited countries darken one after another.
+		fetch('/visited.json', { cache: 'no-cache' }).then(answer => answer.ok ? answer.json() : []).catch(() => []).then(codes => {
+			if (editing && key) return;
+			codes.forEach((code, i) => setTimeout(() => (editing && key) || mark(code, true), 300 + Math.min(120, 2500 / codes.length) * i));
+		});
+		startEditing();
 
 		// The fox leads home: a mouse shows the hint at once, on touch screens the first tap shows it and the second one opens the page.
 		const tooltip = document.getElementById('tooltip');
