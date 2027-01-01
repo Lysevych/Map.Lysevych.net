@@ -69,22 +69,14 @@
 		.tooltip-container a::before {
 			content: "";
 			position: absolute;
-			inset: -62% -122% -58%;
-			--puff: var(--cloud) 0%, color-mix(in srgb, var(--cloud) 96%, transparent) 48%, color-mix(in srgb, var(--cloud) 70%, transparent) 66%, color-mix(in srgb, var(--cloud) 28%, transparent) 82%, color-mix(in srgb, var(--cloud) 7%, transparent) 93%, transparent 100%;
-			--under: color-mix(in srgb, var(--cloud-shade) 75%, transparent) 0%, color-mix(in srgb, var(--cloud-shade) 68%, transparent) 50%, color-mix(in srgb, var(--cloud-shade) 44%, transparent) 70%, color-mix(in srgb, var(--cloud-shade) 16%, transparent) 86%, color-mix(in srgb, var(--cloud-shade) 4%, transparent) 95%, transparent 100%; /* a greyer underside gives the cloud its shape */
+			inset: -62% -95%;
+			--puff: var(--cloud) 0%, color-mix(in srgb, var(--cloud) 92%, transparent) 30%, color-mix(in srgb, var(--cloud) 62%, transparent) 52%, color-mix(in srgb, var(--cloud) 24%, transparent) 76%, color-mix(in srgb, var(--cloud) 6%, transparent) 91%, transparent 100%;
 			background:
-				radial-gradient(closest-side, var(--puff)) 50% 54% / 51% 78%,
-				radial-gradient(closest-side, var(--puff)) 28% 26% / 35% 51%,
-				radial-gradient(closest-side, var(--puff)) 69% 19% / 37% 53%,
-				radial-gradient(closest-side, var(--puff)) 11% 69% / 31% 44%,
-				radial-gradient(closest-side, var(--puff)) 92% 67% / 34% 47%,
-				radial-gradient(closest-side, var(--puff)) 50% 83% / 73% 42%,
-				radial-gradient(closest-side, var(--under)) 50% 90% / 56% 86%,
-				radial-gradient(closest-side, var(--under)) 25% 32% / 40% 59%,
-				radial-gradient(closest-side, var(--under)) 71% 24% / 42% 61%,
-				radial-gradient(closest-side, var(--under)) 7% 82% / 37% 52%,
-				radial-gradient(closest-side, var(--under)) 97% 81% / 39% 55%,
-				radial-gradient(closest-side, var(--under)) 50% 97% / 78% 50%;
+				radial-gradient(closest-side, var(--puff)) 50% 42% / 54% 84%,
+				radial-gradient(closest-side, var(--puff)) 14% 66% / 50% 62%,
+				radial-gradient(closest-side, var(--puff)) 88% 70% / 48% 58%,
+				radial-gradient(closest-side, var(--puff)) 76% 26% / 40% 56%,
+				radial-gradient(closest-side, var(--puff)) 50% 92% / 74% 56%;
 			background-repeat: no-repeat;
 			pointer-events: none;
 			opacity: 0;
@@ -117,8 +109,7 @@
 			--been-to: #666666;
 			--been-here: #555555;
 			--border: #ffffff;
-			--cloud: #e1e1e1;
-			--cloud-shade: #858585;
+			--cloud: #f3f3f3;
 			--ball-light: #ffffff;
 			--ball-shade: #e9e9e9;
 		}
@@ -283,11 +274,11 @@
 
 			.country,
 			.key {
-				bottom: 84px;
+				bottom: 76px;
 			}
 
 			.tooltip-text {
-				margin-bottom: 20px;
+				margin-bottom: 6px;
 			}
 		}
 
@@ -373,7 +364,6 @@
 				--been-here: #d0d0d0;
 				--border: #1c1c1c;
 				--cloud: #cccccc;
-				--cloud-shade: #8a8a8a;
 				--ball-light: #303030;
 				--ball-shade: #242424;
 			}
